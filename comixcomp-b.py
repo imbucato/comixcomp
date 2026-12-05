@@ -3,13 +3,15 @@ import sys
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from PIL import Image
+from PIL import Image, ImageFile
 import rarfile
 import zipfile
 import tempfile
 import shutil
 import multiprocessing
 from multiprocessing import Pool
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 #Definisco il percorso dell'eseguibile unrar.exe indispensabile per il funziomanento del modulo python 'rarfile'
 if sys.platform.startswith('win'):
@@ -108,9 +110,12 @@ def compress_cb(input_file, output_file, max_size, dpi, jpg_quality, color_bits)
         
         lista_file = []
         
-        for root, _, files in os.walk(temp_dir):
+        for root, dirs, files in os.walk(temp_dir):
+            dirs[:] = [d for d in dirs if d != "__MACOSX"]
             print_status('....Modifica immagini')
             for file in files:
+                if file.startswith("._"):
+                    continue
                 if file.lower().endswith(('.jpg', '.jpeg', '.png')):
                     image_path = os.path.join(root, file)
                     lista_file.append(image_path)
