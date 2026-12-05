@@ -3,130 +3,15 @@ import time
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from PIL import Image
-import rarfile
-import zipfile
-import tempfile
-import shutil
 import multiprocessing
-from multiprocessing import Pool
-from tkinter import messagebox
 
-#Definisco il percorso dell'eseguibile unrar.exe indispensabile per il funziomanento del modulo python 'rarfile'
-if sys.platform.startswith('win'):
-    rarfile.UNRAR_TOOL = r'UnRAR.exe'
-
-#Funzione per riconoscere se un file è un archivio ZIP indipendemente dall'estensione
-def is_zip_file(filename):
-    try:
-        with zipfile.ZipFile(filename) as zip_file:
-            return True
-    except zipfile.BadZipFile:
-        return False
-
-#Funzione per riconoscere se un file è un archivio RAR indipendemente dall'estensione
-def is_rar_file(filename):
-    try:
-        with rarfile.RarFile(filename) as rar_file:
-            return True
-    except rarfile.NotRarFile:
-        return False
-
-#FUNZIONE PER LA CONVERSIONE DELLE IMMAGINI: VIENE RICHIAMATA ALL'INTERNO DEL POOL MUTLIPROCESSING
-def elabora_immagine(max_size, dpi, jpg_quality, color_bits,new_temp_dir, pagine, pagina, file):
-    
-    nome_immagine_senza_estensione = os.path.splitext(os.path.basename(file))[0]
-    pagina = pagina + 1
-    
-    output_image_path_jpg = os.path.join(new_temp_dir, nome_immagine_senza_estensione + '.jpg')
-    output_image_path_png = os.path.join(new_temp_dir, nome_immagine_senza_estensione + '.png')
-
-    img = Image.open(file)
-
-    #Se la dimensione del lato lungo inserita dall'utente è minore della dimensione originale l'immagine viene scalata                
-    if max(img.size) > max_size:
-        scale_factor = max_size / max(img.size)
-        new_size = tuple(int(x * scale_factor) for x in img.size)
-        img = img.resize(new_size, Image.LANCZOS)
-
-    #if img.info['dpi'] < dpi: dpi=img.info['dpi']
-
-    #Determinazione del compression level per il salvataggio in PNG
-    comp_level_png = int((100-jpg_quality)/10)
-    if comp_level_png == 10: comp_level_png=9
-
-    #Se è stata selezionata la modalità "bianco e nero" vengono lasciate a colori solo prima, seconda, terza e quarta di copertina
-    #Le altre immagini vengono convertite in scala di grigi ad 8 tonalità
-    if color_bits=='B/N' and 2 < pagina < pagine - 1 and img.mode != '1':
-        if img.mode != 'P' or img.getcolors(maxcolors=256) is None:
-            img = img.convert('L')
-            img = img.quantize(8)
-
-    #Se l'immagine è in b/n, scala di grigi o modalità Palette viene salvata in PNG               
-    if img.mode == '1' or img.mode == 'P' or img.mode == 'L':
-        img.save(output_image_path_png, format="PNG", dpi=(dpi, dpi), compress_level=comp_level_png) 
-    #Altrimenti viene convertita in RBA (nel caso in cui sia in RGBA) e salvata in JPEG
-    else:
-        if img.mode == "RGBA" : 
-            img=img.convert("RGB")
-        img.save(output_image_path_jpg, 'JPEG', dpi=(dpi, dpi), quality=jpg_quality)    
+from comixcomp_core import compress_cb as comprimi_archivio
 
 
-#FUNZIONE PRINCIPALE PER LA COMPRESSIONE DEI CBR/CBZ
 def compress_cb(input_file, output_file, max_size, dpi, jpg_quality, color_bits):
-   
-    print_status('Inizia compressione')
+    print_status("Inizia compressione")
+    comprimi_archivio(input_file, output_file, max_size, dpi, jpg_quality, color_bits, print_status)
 
-    archive = None
-    archive_type = None
-
-    #Verifica se il file in entrata è un archivio zip o rar valido e lo scompatta con il modulo python corretto
-    if is_rar_file(input_file):
-        archive = rarfile.RarFile
-        archive_type = 'cbr'
-        if input_file.lower().endswith('.cbr'):
-            print_status('Archivio di tipo RAR')
-        else:
-            print_status('Il file ha estenzione cbz ma è in realtà un cbr (archivio RAR)')        
-    elif is_zip_file(input_file):
-        archive = zipfile.ZipFile
-        archive_type = 'cbz'
-        if input_file.lower().endswith('.zip'):
-            print_status('Archivio di tipo ZIP')
-        else:
-            print_status('Il file ha estenzione cbr ma è in realtà un cbz (archivio ZIP)')
-    else:
-        print_status('Archivio non corretto o non supportato')
-        return
-    
-    with archive(input_file, 'r') as af:
-        temp_dir = tempfile.mkdtemp()
-        print_status('Scompattazione archivio')
-        af.extractall(temp_dir)
-       
-        new_temp_dir = tempfile.mkdtemp()
-        
-        lista_file = []
-        
-        for root, _, files in os.walk(temp_dir):
-            print_status('Modifica immagini')
-            for file in files:
-                if file.lower().endswith(('.jpg', '.jpeg', '.png')):
-                    image_path = os.path.join(root, file)
-                    lista_file.append(image_path)
-        
-        #Avvio del multiprocessing per la conversione delle immagini           
-        with Pool() as pool:
-            pool.starmap(elabora_immagine, [(max_size, dpi, jpg_quality, color_bits, new_temp_dir, len(lista_file)+1, i, file,) for i, file in enumerate(lista_file)])            
-                  
-        with zipfile.ZipFile(output_file, 'w', zipfile.ZIP_DEFLATED) as out_zip:
-            for root, _, files in os.walk(new_temp_dir):
-                for file in files:
-                    out_zip.write(os.path.join(root, file), arcname=file)
-             
-        shutil.rmtree(temp_dir)
-        shutil.rmtree(new_temp_dir)
-        print_status('Fine compressione')
 
 # Definisce una funzione per la selezione del file di input
 def select_input_file():
